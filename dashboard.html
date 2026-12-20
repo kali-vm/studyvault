@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Courses & Notes | StudyVault</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    main { padding: 30px 0 80px; }
+    .course-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px; margin-top: 18px;
+    }
+    .course-card {
+      cursor: pointer; transition: 0.25s; display: flex; flex-direction: column; justify-content: space-between;
+      border-top: 3px solid var(--green);
+    }
+    .course-card:nth-child(even) { border-top-color: var(--blue); }
+    .course-card:hover { transform: translateY(-4px); border-color: var(--blue); }
+
+    .note-card { margin-bottom: 16px; }
+    .note-meta { font-size: 0.8rem; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin: 6px 0 12px; }
+    .note-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5);
+      backdrop-filter: blur(8px); display: none; place-items: center; z-index: 200; padding: 16px; overflow-y: auto;
+    }
+    .modal-overlay.active { display: grid; }
+    .modal-box {
+      background: #fff; border-radius: 22px; width: 100%; max-width: 560px; padding: 26px;
+      position: relative; max-height: 92vh; overflow-y: auto;
+    }
+    .modal-box.wide { max-width: 820px; }
+    .close-btn {
+      position: absolute; top: 16px; right: 18px; border: none; background: #f1f5f9;
+      width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 1.1rem;
+    }
+
+    .comment-box {
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 14px; margin-bottom: 10px;
+    }
+    .comment-head { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    .preview-frame { width: 100%; height: 380px; border: 1px solid var(--border); border-radius: 12px; background: #f8fafc; margin-bottom: 16px; }
+    .preview-img { max-width: 100%; max-height: 380px; border-radius: 12px; display: block; margin: 0 auto 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-wrap">
+      <a href="dashboard.html" class="logo" onclick="showCoursesView(); return false;">Study<span>Vault</span></a>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <span class="pill pill-blue" id="userBadge">—</span>
+        <button class="btn btn-sm" onclick="openUploadModal()">+ Upload Notes</button>
+        <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- VIEW 1: COURSES LIST -->
+    <section id="coursesView">
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px;">
+        <div>
+          <h1 style="font-size: 1.9rem;">Your Courses</h1>
+          <p style="color: var(--muted); font-size: 0.94rem;">Open any subject to view, download, or discuss uploaded notes.</p>
+        </div>
+        <input type="text" id="courseSearch" placeholder="Search courses..." style="padding: 10px 14px; border-radius: 11px; border: 1px solid var(--border); background: #fff; min-width: 220px;" />
+      </div>
+      <div class="course-grid" id="coursesGrid">
+        <div class="glass-card" style="grid-column: 1/-1; text-align: center; color: var(--muted);">Loading courses...</div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: NOTES INSIDE SELECTED COURSE -->
+    <section id="notesView" style="display: none;">
+      <button class="btn btn-outline btn-sm" style="margin-bottom: 16px;" onclick="showCoursesView()">← Back to Courses</button>
+      <div class="glass-card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px;">
+        <div>
+          <span class="pill pill-green" id="activeCourseCode">CODE</span>
+          <h2 id="activeCourseTitle" style="margin-top: 6px;">Course Title</h2>
+          <p id="activeCourseDesc" style="color: var(--muted); font-size: 0.9rem;"></p>
+        </div>
+        <button class="btn" onclick="openUploadModal(activeCourse.id)">+ Upload to This Course</button>
+      </div>
+
+      <div style="margin-bottom: 16px;">
+        <input type="text" id="noteSearch" placeholder="Search notes by title, unit, or uploader..." style="width: 100%; max-width: 380px; padding: 10px 14px; border-radius: 11px; border: 1px solid var(--border); background: #fff;" />
+      </div>
+
+      <div id="notesList">Loading notes...</div>
+    </section>
+  </main>
+
+  <!-- UPLOAD NOTE MODAL -->
+  <div class="modal-overlay" id="uploadModal">
+    <div class="modal-box">
+      <button class="close-btn" onclick="closeModal('uploadModal')">&times;</button>
+      <h2 style="margin-bottom: 4px;">Upload Notes</h2>
+      <p style="color: var(--muted); font-size: 0.88rem; margin-bottom: 16px;">Upload a PDF, image, or document—or share an external Drive link.</p>
+      <form id="uploadForm">
+        <div class="form-group">
+          <label>Course</label>
+          <select id="upCourse" required></select>
+        </div>
+        <div class="form-group">
+          <label>Note Title</label>
+          <input type="text" id="upTitle" placeholder="e.g. Unit 3 - Deadlocks & Banker's Algorithm" required />
+        </div>
+        <div class="form-group">
+          <label>Unit / Topic Tag</label>
+          <input type="text" id="upUnit" placeholder="e.g. Unit 3" value="Unit 1" />
+        </div>
+        <div class="form-group">
+          <label>Short Description / What's Covered</label>
+          <textarea id="upDesc" rows="2" placeholder="Handwritten notes, solved examples, important questions..."></textarea>
+        </div>
+        <div class="form-group">
+          <label>Upload File (PDF, Image, DOCX, PPTX)</label>
+          <input type="file" id="upFile" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.txt" />
+        </div>
+        <div class="form-group">
+          <label>OR External Link (Google Drive, etc.)</label>
+          <input type="url" id="upLink" placeholder="https://drive.google.com/..." />
+        </div>
+        <button type="submit" class="btn" id="uploadSubmitBtn" style="width: 100%; padding: 12px;">Publish Notes →</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- NOTE VIEWER + COMMENTS MODAL -->
+  <div class="modal-overlay" id="viewNoteModal">
+    <div class="modal-box wide">
+      <button class="close-btn" onclick="closeModal('viewNoteModal')">&times;</button>
+      <span class="pill pill-blue" id="vnUnit">UNIT</span>
+      <h2 id="vnTitle" style="margin-top: 6px;">Note Title</h2>
+      <p id="vnMeta" style="color: var(--muted); font-size: 0.84rem; margin: 4px 0 12px;"></p>
+      <p id="vnDesc" style="font-size: 0.92rem; margin-bottom: 14px;"></p>
+
+      <div id="vnPreviewContainer"></div>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px;">
+        <a id="vnDownloadBtn" href="#" target="_blank" download class="btn">⬇ Download / Open File</a>
+      </div>
+
+      <hr style="border: none; border-top: 1px solid var(--border); margin-bottom: 18px;" />
+
+      <h3 style="margin-bottom: 6px;">Corrections & Comments</h3>
+      <p style="color: var(--muted); font-size: 0.84rem; margin-bottom: 12px;">Spot a mistake or have an adjustment? Drop a comment so everyone sees the fix.</p>
+
+      <form id="commentForm" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;">
+        <input type="text" id="commentInput" placeholder="Write a correction, tip, or question..." style="flex: 1; min-width: 220px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border);" required />
+        <button type="submit" class="btn btn-sm">Post Comment</button>
+      </form>
+
+      <div id="commentsList">Loading comments...</div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script>
+    const currentUser = JSON.parse(sessionStorage.getItem('sv_user'));
+    if (!currentUser) window.location.href = 'index.html';
+    document.getElementById('userBadge').textContent = `${currentUser.name} (${currentUser.code})`;
+
+    let allCourses = [];
+    let allNotes = [];
+    let activeCourse = null;
+    let activeNoteId = null;
+
+    function logout() {
+      sessionStorage.removeItem('sv_user');
+      window.location.href = 'index.html';
+    }
+    function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+
+    function showCoursesView() {
+      activeCourse = null;
+      document.getElementById('coursesView').style.display = 'block';
+      document.getElementById('notesView').style.display = 'none';
+      loadCourses();
+    }
+
+    async function loadCourses() {
+      const [{ data: courses }, { data: notes }] = await Promise.all([
+        db.from('sv_courses').select('*').order('created_at', { ascending: true }),
+        db.from('sv_notes').select('id, course_id')
+      ]);
+      allCourses = courses || [];
+      const noteCounts = {};
+      (notes || []).forEach(n => { noteCounts[n.course_id] = (noteCounts[n.course_id] || 0) + 1; });
+
+      document.getElementById('upCourse').innerHTML = allCourses
+        .map(c => `<option value="${c.id}">${c.title} (${c.code})</option>`).join('');
+
+      renderCourses(noteCounts);
+    }
+
+    function renderCourses(noteCounts = null) {
+      const q = document.getElementById('courseSearch').value.toLowerCase();
+      const filtered = allCourses.filter(c =>
+        c.title.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
+      );
+      const grid = document.getElementById('coursesGrid');
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="glass-card" style="grid-column: 1/-1; text-align: center; color: var(--muted);">No courses found.</div>`;
+        return;
+      }
+      grid.innerHTML = filtered.map(c => `
+        <div class="glass-card course-card" onclick="openCourse('${c.id}')">
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+              <span class="pill pill-blue">${c.code}</span>
+              ${noteCounts ? `<span style="font-size: 0.78rem; font-weight: 700; color: var(--green);">${noteCounts[c.id] || 0} note(s)</span>` : ''}
+            </div>
+            <h3 style="margin-bottom: 6px; font-size: 1.15rem;">${c.title}</h3>
+            <p style="font-size: 0.88rem; color: var(--muted); margin-bottom: 16px;">${c.description || ''}</p>
+          </div>
+          <span style="font-size: 0.86rem; font-weight: 700; color: var(--blue);">Open Notes →</span>
+        </div>
+      `).join('');
+    }
+
+    async function openCourse(courseId) {
+      activeCourse = allCourses.find(c => c.id === courseId);
+      if (!activeCourse) return;
+      document.getElementById('coursesView').style.display = 'none';
+      document.getElementById('notesView').style.display = 'block';
+      document.getElementById('activeCourseCode').textContent = activeCourse.code;
+      document.getElementById('activeCourseTitle').textContent = activeCourse.title;
+      document.getElementById('activeCourseDesc').textContent = activeCourse.description || '';
+      await loadCourseNotes(courseId);
+    }
+
+    async function loadCourseNotes(courseId) {
+      const { data } = await db
+        .from('sv_notes')
+        .select('*')
+        .eq('course_id', courseId)
+        .order('created_at', { ascending: false });
+      allNotes = data || [];
+      renderNotes();
+    }
+
+    function renderNotes() {
+      const q = document.getElementById('noteSearch').value.toLowerCase();
+      const filtered = allNotes.filter(n =>
+        n.title.toLowerCase().includes(q) ||
+        (n.unit || '').toLowerCase().includes(q) ||
+        (n.uploaded_by_name || '').toLowerCase().includes(q)
+      );
+      const list = document.getElementById('notesList');
+      if (!filtered.length) {
+        list.innerHTML = `<div class="glass-card" style="text-align: center; color: var(--muted);">No notes uploaded for this course yet. Be the first to share!</div>`;
+        return;
+      }
+      list.innerHTML = filtered.map(n => `
+        <div class="glass-card note-card">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
+            <div>
+              <span class="pill pill-green">${n.unit || 'General'}</span>
+              <h3 style="margin-top: 6px; font-size: 1.18rem;">${n.title}</h3>
+            </div>
+            <span class="pill pill-blue">${n.file_type.toUpperCase()}</span>
+          </div>
+          <div class="note-meta">
+            <span>Uploaded by <strong>${n.uploaded_by_name}</strong> (${n.uploaded_by_code})</span>
+            <span>${new Date(n.created_at).toLocaleDateString()}</span>
+          </div>
+          ${n.description ? `<p style="font-size: 0.9rem; color: var(--muted);">${n.description}</p>` : ''}
+          <div class="note-actions">
+            <button class="btn btn-sm" onclick='openNoteViewer(${JSON.stringify(n).replace(/'/g, "&#39;")})'>View & Comments</button>
+            <a href="${n.file_url}" target="_blank" download="${n.file_name}" class="btn btn-outline btn-sm">⬇ Download</a>
+            ${n.uploaded_by_code === currentUser.code ? `<button class="btn btn-danger btn-sm" onclick="deleteMyNote('${n.id}')">Delete</button>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function openUploadModal(presetCourseId = null) {
+      if (presetCourseId) document.getElementById('upCourse').value = presetCourseId;
+      document.getElementById('uploadModal').classList.add('active');
+    }
+
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('uploadSubmitBtn');
+      const fileInput = document.getElementById('upFile');
+      const extLink = document.getElementById('upLink').value.trim();
+      const file = fileInput.files[0];
+
+      if (!file && !extLink) {
+        return showToast('Please choose a file to upload or paste a link.', 'error');
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Uploading...';
+
+      let fileUrl = extLink;
+      let fileName = 'External Link';
+      let fileType = 'link';
+
+      if (file) {
+        const cleanName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        const { error: upErr } = await db.storage.from('notes-files').upload(cleanName, file);
+        if (upErr) {
+          btn.disabled = false;
+          btn.textContent = 'Publish Notes →';
+          return showToast('Storage upload failed: ' + upErr.message, 'error');
+        }
+        const { data: pubData } = db.storage.from('notes-files').getPublicUrl(cleanName);
+        fileUrl = pubData.publicUrl;
+        fileName = file.name;
+        const ext = file.name.split('.').pop().toLowerCase();
+        fileType = ext || 'file';
+      }
+
+      const payload = {
+        id: 'NT-' + Math.floor(10000 + Math.random() * 90000),
+        course_id: document.getElementById('upCourse').value,
+        title: document.getElementById('upTitle').value.trim(),
+        unit: document.getElementById('upUnit').value.trim() || 'General',
+        description: document.getElementById('upDesc').value.trim(),
+        file_url: fileUrl,
+        file_name: fileName,
+        file_type: fileType,
+        uploaded_by_code: currentUser.code,
+        uploaded_by_name: currentUser.name
+      };
+
+      const { error } = await db.from('sv_notes').insert([payload]);
+      btn.disabled = false;
+      btn.textContent = 'Publish Notes →';
+
+      if (error) return showToast('Save failed: ' + error.message, 'error');
+      e.target.reset();
+      closeModal('uploadModal');
+      showToast('Notes published!', 'success');
+      if (activeCourse && activeCourse.id === payload.course_id) {
+        loadCourseNotes(activeCourse.id);
+      } else {
+        loadCourses();
+      }
+    });
+
+    async function deleteMyNote(noteId) {
+      if (!confirm('Delete this note?')) return;
+      const { error } = await db.from('sv_notes').delete().eq('id', noteId);
+      if (error) return showToast('Delete failed: ' + error.message, 'error');
+      showToast('Note deleted.', 'info');
+      loadCourseNotes(activeCourse.id);
+    }
+
+    async function openNoteViewer(note) {
+      activeNoteId = note.id;
+      document.getElementById('vnUnit').textContent = note.unit || 'General';
+      document.getElementById('vnTitle').textContent = note.title;
+      document.getElementById('vnMeta').textContent = `Uploaded by ${note.uploaded_by_name} (${note.uploaded_by_code}) • ${new Date(note.created_at).toLocaleString()}`;
+      document.getElementById('vnDesc').textContent = note.description || '';
+      document.getElementById('vnDownloadBtn').href = note.file_url;
+      document.getElementById('vnDownloadBtn').setAttribute('download', note.file_name);
+
+      const preview = document.getElementById('vnPreviewContainer');
+      const ft = (note.file_type || '').toLowerCase();
+      if (ft === 'pdf') {
+        preview.innerHTML = `<iframe src="${note.file_url}" class="preview-frame"></iframe>`;
+      } else if (['png', 'jpg', 'jpeg', 'webp'].includes(ft)) {
+        preview.innerHTML = `<img src="${note.file_url}" alt="${note.title}" class="preview-img" />`;
+      } else {
+        preview.innerHTML = `<div style="background:#f8fafc;border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;font-size:0.88rem;color:var(--muted);">File: <strong>${note.file_name}</strong> — Click <strong>Download / Open File</strong> below to view.</div>`;
+      }
+
+      document.getElementById('viewNoteModal').classList.add('active');
+      await loadComments(note.id);
+    }
+
+    async function loadComments(noteId) {
+      const { data } = await db
+        .from('sv_comments')
+        .select('*')
+        .eq('note_id', noteId)
+        .order('created_at', { ascending: true });
+      const el = document.getElementById('commentsList');
+      if (!data || !data.length) {
+        el.innerHTML = `<p style="font-size: 0.86rem; color: var(--muted);">No comments yet. Add a note or correction if something needs fixing.</p>`;
+        return;
+      }
+      el.innerHTML = data.map(c => `
+        <div class="comment-box">
+          <div class="comment-head">
+            <span><strong>${c.author_name}</strong> (${c.author_code})</span>
+            <span>
+              ${new Date(c.created_at).toLocaleString()}
+              ${c.author_code === currentUser.code ? `<button style="margin-left:8px;border:none;background:none;color:var(--admin);cursor:pointer;font-weight:700;" onclick="deleteComment('${c.id}')">Delete</button>` : ''}
+            </span>
+          </div>
+          <div style="font-size: 0.9rem;">${c.body}</div>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('commentForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeNoteId) return;
+      const body = document.getElementById('commentInput').value.trim();
+      if (!body) return;
+      const payload = {
+        id: 'CM-' + Math.floor(10000 + Math.random() * 90000),
+        note_id: activeNoteId,
+        author_code: currentUser.code,
+        author_name: currentUser.name,
+        body
+      };
+      const { error } = await db.from('sv_comments').insert([payload]);
+      if (error) return showToast('Could not post comment: ' + error.message, 'error');
+      e.target.reset();
+      showToast('Comment posted!', 'success');
+      loadComments(activeNoteId);
+    });
+
+    async function deleteComment(commentId) {
+      await db.from('sv_comments').delete().eq('id', commentId);
+      loadComments(activeNoteId);
+    }
+
+    document.getElementById('courseSearch').addEventListener('input', () => renderCourses());
+    document.getElementById('noteSearch').addEventListener('input', renderNotes);
+    loadCourses();
+  </script>
+</body>
+</html>

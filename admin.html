@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel | StudyVault</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    .ws-tabs { display: flex; gap: 8px; overflow-x: auto; border-bottom: 1px solid var(--border); margin: 22px 0; }
+    .ws-tab {
+      background: transparent; border: none; border-bottom: 3px solid transparent;
+      padding: 10px 16px; font-weight: 700; font-size: 0.9rem; color: var(--muted);
+      cursor: pointer; white-space: nowrap;
+    }
+    .ws-tab.active { color: var(--admin); border-bottom-color: var(--admin); }
+    .ws-panel { display: none; }
+    .ws-panel.active { display: block; }
+    .split { display: grid; grid-template-columns: 1fr 1.6fr; gap: 22px; align-items: start; }
+    .item-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 13px 15px; border-radius: 13px; background: #f8fafc; border: 1px solid var(--border); margin-bottom: 10px;
+    }
+    @media (max-width: 820px) { .split { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="admin-theme">
+  <header>
+    <div class="container nav-wrap">
+      <a href="admin.html" class="logo">Study<span>Vault</span> <span class="pill pill-red">● ADMIN</span></a>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <a href="index.html" class="btn btn-outline btn-sm">Login Page</a>
+        <button class="btn btn-outline btn-sm" onclick="logoutAdmin()">🔒 Lock</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" style="padding-bottom: 80px;">
+    <div class="ws-tabs">
+      <button class="ws-tab active" onclick="switchTab('tabCodes', this)">Friend Unique Codes</button>
+      <button class="ws-tab" onclick="switchTab('tabCourses', this)">Courses</button>
+      <button class="ws-tab" onclick="switchTab('tabNotes', this)">All Uploaded Notes</button>
+      <button class="ws-tab" onclick="switchTab('tabComments', this)">Comments</button>
+    </div>
+
+    <!-- TAB 1: FRIEND UNIQUE CODES -->
+    <section id="tabCodes" class="ws-panel active">
+      <div class="split">
+        <div class="glass-card">
+          <h3 style="margin-bottom: 12px;">+ Add Friend Unique Code</h3>
+          <form id="addMemberForm">
+            <div class="form-group">
+              <label>Unique Code</label>
+              <input type="text" id="mCode" placeholder="e.g. AIML-101" required />
+            </div>
+            <div class="form-group">
+              <label>Friend's Name</label>
+              <input type="text" id="mName" placeholder="e.g. Karthik S" required />
+            </div>
+            <button type="submit" class="btn btn-admin" style="width: 100%;">Authorize Code</button>
+          </form>
+        </div>
+
+        <div class="glass-card">
+          <h3 style="margin-bottom: 12px;">Authorized Friends</h3>
+          <div id="membersList">Loading...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: COURSES -->
+    <section id="tabCourses" class="ws-panel">
+      <div class="split">
+        <div class="glass-card">
+          <h3 style="margin-bottom: 12px;">+ Add New Course</h3>
+          <form id="addCourseForm">
+            <div class="form-group">
+              <label>Course Code</label>
+              <input type="text" id="cCode" placeholder="e.g. CS-ML" required />
+            </div>
+            <div class="form-group">
+              <label>Course Title</label>
+              <input type="text" id="cTitle" placeholder="e.g. Machine Learning Basics" required />
+            </div>
+            <div class="form-group">
+              <label>Description</label>
+              <textarea id="cDesc" rows="2" placeholder="Syllabus topics covered..."></textarea>
+            </div>
+            <button type="submit" class="btn btn-admin" style="width: 100%;">Add Course</button>
+          </form>
+        </div>
+
+        <div class="glass-card">
+          <h3 style="margin-bottom: 12px;">Listed Courses</h3>
+          <div id="coursesList">Loading...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: NOTES MODERATION -->
+    <section id="tabNotes" class="ws-panel">
+      <div class="glass-card">
+        <h3 style="margin-bottom: 12px;">All Uploaded Notes</h3>
+        <div id="notesModList">Loading...</div>
+      </div>
+    </section>
+
+    <!-- TAB 4: COMMENTS MODERATION -->
+    <section id="tabComments" class="ws-panel">
+      <div class="glass-card">
+        <h3 style="margin-bottom: 12px;">All Note Comments</h3>
+        <div id="commentsModList">Loading...</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script>
+    const admin = JSON.parse(sessionStorage.getItem('sv_admin'));
+    if (!admin) window.location.href = 'index.html';
+
+    function logoutAdmin() {
+      sessionStorage.removeItem('sv_admin');
+      window.location.href = 'index.html';
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll('.ws-tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.ws-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(id).classList.add('active');
+    }
+
+    // --- Members ---
+    async function loadMembers() {
+      const { data } = await db.from('sv_members').select('*').order('created_at', { ascending: false });
+      const el = document.getElementById('membersList');
+      if (!data || !data.length) {
+        el.innerHTML = `<p style="color:var(--muted);">No friend codes added yet.</p>`;
+        return;
+      }
+      el.innerHTML = data.map(m => `
+        <div class="item-row">
+          <div>
+            <strong>${m.name}</strong>
+            <span class="pill pill-red" style="margin-left:8px;">${m.code}</span>
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="removeMember('${m.code}')">Revoke</button>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('addMemberForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = document.getElementById('mCode').value.trim().toUpperCase();
+      const name = document.getElementById('mName').value.trim();
+      const { error } = await db.from('sv_members').insert([{ code, name }]);
+      if (error) return showToast('Could not add code: ' + error.message, 'error');
+      e.target.reset();
+      showToast(`Authorized ${name} (${code})`, 'success');
+      loadMembers();
+    });
+
+    async function removeMember(code) {
+      if (!confirm(`Revoke access for code ${code}?`)) return;
+      await db.from('sv_members').delete().eq('code', code);
+      showToast(`Revoked ${code}`, 'info');
+      loadMembers();
+    }
+
+    // --- Courses ---
+    async function loadCourses() {
+      const { data } = await db.from('sv_courses').select('*').order('created_at', { ascending: true });
+      const el = document.getElementById('coursesList');
+      if (!data || !data.length) {
+        el.innerHTML = `<p style="color:var(--muted);">No courses yet.</p>`;
+        return;
+      }
+      el.innerHTML = data.map(c => `
+        <div class="item-row">
+          <div>
+            <div><span class="pill pill-blue">${c.code}</span> <strong>${c.title}</strong></div>
+            <div style="font-size:0.82rem;color:var(--muted);margin-top:4px;">${c.description || ''}</div>
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="removeCourse('${c.id}')">Delete</button>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('addCourseForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        id: 'CRS-' + Math.floor(100 + Math.random() * 900),
+        code: document.getElementById('cCode').value.trim().toUpperCase(),
+        title: document.getElementById('cTitle').value.trim(),
+        description: document.getElementById('cDesc').value.trim()
+      };
+      const { error } = await db.from('sv_courses').insert([payload]);
+      if (error) return showToast('Error: ' + error.message, 'error');
+      e.target.reset();
+      showToast('Course added!', 'success');
+      loadCourses();
+    });
+
+    async function removeCourse(id) {
+      if (!confirm('Delete this course and all its notes?')) return;
+      await db.from('sv_courses').delete().eq('id', id);
+      showToast('Course deleted.', 'info');
+      loadCourses();
+      loadNotes();
+    }
+
+    // --- Notes Moderation ---
+    async function loadNotes() {
+      const { data } = await db.from('sv_notes').select('*').order('created_at', { ascending: false });
+      const el = document.getElementById('notesModList');
+      if (!data || !data.length) {
+        el.innerHTML = `<p style="color:var(--muted);">No notes uploaded yet.</p>`;
+        return;
+      }
+      el.innerHTML = data.map(n => `
+        <div class="item-row">
+          <div>
+            <strong>${n.title}</strong> <span class="pill pill-green">${n.unit}</span>
+            <div style="font-size:0.82rem;color:var(--muted);">By ${n.uploaded_by_name} (${n.uploaded_by_code}) • ${n.file_type.toUpperCase()}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <a href="${n.file_url}" target="_blank" class="btn btn-outline btn-sm">Open</a>
+            <button class="btn btn-danger btn-sm" onclick="removeNote('${n.id}')">Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function removeNote(id) {
+      if (!confirm('Delete this note permanently?')) return;
+      await db.from('sv_notes').delete().eq('id', id);
+      showToast('Note removed.', 'info');
+      loadNotes();
+      loadComments();
+    }
+
+    // --- Comments Moderation ---
+    async function loadComments() {
+      const { data } = await db.from('sv_comments').select('*').order('created_at', { ascending: false });
+      const el = document.getElementById('commentsModList');
+      if (!data || !data.length) {
+        el.innerHTML = `<p style="color:var(--muted);">No comments yet.</p>`;
+        return;
+      }
+      el.innerHTML = data.map(c => `
+        <div class="item-row">
+          <div>
+            <div style="font-size:0.8rem;color:var(--muted);"><strong>${c.author_name}</strong> (${c.author_code}) • Note ${c.note_id}</div>
+            <div style="margin-top:3px;">${c.body}</div>
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="removeComment('${c.id}')">Delete</button>
+        </div>
+      `).join('');
+    }
+
+    async function removeComment(id) {
+      await db.from('sv_comments').delete().eq('id', id);
+      showToast('Comment removed.', 'info');
+      loadComments();
+    }
+
+    loadMembers();
+    loadCourses();
+    loadNotes();
+    loadComments();
+  </script>
+</body>
+</html>

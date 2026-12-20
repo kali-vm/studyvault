@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login | StudyVault Notes Portal</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { display: grid; place-items: center; padding: 20px; }
+    .login-card { width: 100%; max-width: 430px; padding: 34px 28px; text-align: center; }
+    .brand { font-size: 2rem; font-weight: 800; letter-spacing: -0.8px; margin-bottom: 6px; }
+    .brand span {
+      background: linear-gradient(135deg, var(--green), var(--blue));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin-bottom: 24px; }
+    .tabs { display: flex; gap: 6px; background: #e8f1f8; padding: 5px; border-radius: 12px; margin-bottom: 22px; }
+    .tab {
+      flex: 1; padding: 9px; border: none; border-radius: 9px; background: transparent;
+      font-weight: 700; font-size: 0.86rem; color: var(--muted); cursor: pointer;
+    }
+    .tab.active { background: #fff; color: var(--text); box-shadow: 0 2px 8px rgba(15,23,42,0.08); }
+    .tab.admin-tab.active { color: var(--admin); }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 16px; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="glass-card login-card">
+    <div class="brand">Study<span>Vault</span></div>
+    <p class="subtitle">Shared college notes, course library & peer corrections.</p>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('friend', this)">Friend Login</button>
+      <button class="tab admin-tab" onclick="switchTab('admin', this)">Admin Login</button>
+    </div>
+
+    <!-- Friend Unique Code Login -->
+    <form id="friendLoginForm">
+      <div class="form-group">
+        <label for="friendCode">Your Unique Code</label>
+        <input type="text" id="friendCode" placeholder="e.g. AIML-101" autocomplete="off" required />
+      </div>
+      <button type="submit" class="btn" style="width: 100%; padding: 12px; margin-top: 6px;">Enter StudyVault →</button>
+      <p class="hint">Only unique codes added by the admin can log in. Ask the admin if you don't have one yet.</p>
+    </form>
+
+    <!-- Admin Login -->
+    <form id="adminLoginForm" style="display: none;">
+      <div class="form-group">
+        <label for="adminId">Admin ID</label>
+        <input type="text" id="adminId" placeholder="e.g. S1" required />
+      </div>
+      <div class="form-group">
+        <label for="adminPass">Password</label>
+        <input type="password" id="adminPass" placeholder="••••••••" required />
+      </div>
+      <button type="submit" class="btn btn-admin" style="width: 100%; padding: 12px; margin-top: 6px;">Open Admin Panel →</button>
+    </form>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script>
+    function switchTab(mode, btn) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('friendLoginForm').style.display = mode === 'friend' ? 'block' : 'none';
+      document.getElementById('adminLoginForm').style.display = mode === 'admin' ? 'block' : 'none';
+    }
+
+    document.getElementById('friendLoginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = document.getElementById('friendCode').value.trim().toUpperCase();
+      const { data, error } = await db
+        .from('sv_members')
+        .select('*')
+        .eq('code', code)
+        .limit(1);
+
+      if (error || !data || data.length === 0) {
+        return showToast('Invalid or unauthorized unique code.', 'error');
+      }
+
+      sessionStorage.setItem('sv_user', JSON.stringify(data[0]));
+      window.location.href = 'dashboard.html';
+    });
+
+    document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const adminId = document.getElementById('adminId').value.trim().toUpperCase();
+      const pass = document.getElementById('adminPass').value;
+
+      const { data, error } = await db
+        .from('sv_admins')
+        .select('*')
+        .eq('admin_id', adminId)
+        .eq('password', pass)
+        .limit(1);
+
+      if (error || !data || data.length === 0) {
+        return showToast('Invalid Admin ID or Password.', 'error');
+      }
+
+      sessionStorage.setItem('sv_admin', JSON.stringify(data[0]));
+      window.location.href = 'admin.html';
+    });
+
+    // Auto-redirect if already logged in
+    if (sessionStorage.getItem('sv_user')) window.location.href = 'dashboard.html';
+  </script>
+</body>
+</html>
